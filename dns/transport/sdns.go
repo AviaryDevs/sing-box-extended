@@ -16,6 +16,7 @@ import (
 	"github.com/sagernet/sing-box/dns"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
+	"github.com/sagernet/sing/common/bufio"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 )
@@ -118,7 +119,9 @@ func (t *SDNSTransport) Exchange(ctx context.Context, message *mDNS.Msg) (*mDNS.
 	client := &dnscrypt.Client{
 		Net: "udp", Timeout: 10 * time.Second,
 		DialContext: func(_ context.Context, network, addr string) (net.Conn, error) {
-			conn, err := t.dialer.DialContext(ctx, N.NetworkName(network), M.ParseSocksaddr(addr))
+			network = N.NetworkName(network)
+			destination := M.ParseSocksaddr(addr)
+			conn, err := t.dialer.DialContext(ctx, network, destination)
 			if err != nil {
 				return nil, err
 			}
@@ -129,6 +132,11 @@ func (t *SDNSTransport) Exchange(ctx context.Context, message *mDNS.Msg) (*mDNS.
 				return nil, err
 			}
 			connections = append(connections, conn)
+			if _, isPacketConn := conn.(net.PacketConn); network == N.NetworkUDP && !isPacketConn {
+				// Certificate discovery infers UDP framing from net.PacketConn.
+				// Adapt the tracked connection without bypassing the selected dialer.
+				return bufio.NewBindPacketConn(bufio.NewUnbindPacketConnWithAddr(conn, destination), destination), nil
+			}
 			return conn, nil
 		},
 	}
