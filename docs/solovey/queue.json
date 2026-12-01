@@ -8,7 +8,7 @@
   "upstreamRef": "refs/tags/v1.14.3-extended-2.7.3",
   "pristineRef": "refs/heads/mirror/extended",
   "patchBranch": "solovey/extended-patches",
-  "codeTree": "b43b139e0477b038166e311fc89cb88659aa5926",
+  "codeTree": "1a054e21d7eb7357a0eb93ac0db98374ab0dac6b",
   "patchIds": [
     "EXTENDED-0001",
     "EXTENDED-0002",
@@ -76,7 +76,8 @@
     "EXTENDED-0064",
     "EXTENDED-0065",
     "EXTENDED-0066",
-    "EXTENDED-0067"
+    "EXTENDED-0067",
+    "EXTENDED-0068"
   ],
   "metadataPaths": [
     ".github/workflows/solovey-patch-queue.yml",
@@ -93,6 +94,7 @@
     "./transport/v2raywebsocket",
     "./transport/wireguard",
     "./protocol/wireguard",
+    "./protocol/naive",
     "./protocol/naive/quic",
     "./adapter/...",
     "./service/api",
