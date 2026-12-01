@@ -3,7 +3,7 @@ package transport
 import (
 	"context"
 	"errors"
-	"github.com/ameshkov/dnsstamps"
+	"fmt"
 	"io"
 	"net"
 	"reflect"
@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ameshkov/dnscrypt/v2"
+	"github.com/ameshkov/dnsstamps"
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/dialer"
 	C "github.com/sagernet/sing-box/constant"
@@ -57,6 +59,60 @@ func TestSDNSIdentityAndStampValidation(t *testing.T) {
 		if _, err := NewSDNSTransport(context.Background(), nil, "invalid", options); err == nil || err.Error() != "invalid DNSCrypt resolver stamp" {
 			t.Fatal("invalid or non-DNSCrypt stamp reached dialer construction")
 		}
+	}
+}
+
+func TestSDNSConnectedDatagramCertificateRequest(t *testing.T) {
+	listener, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	const provider = "2.dnscrypt-cert.fixture.invalid."
+	stamp := dnsstamps.ServerStamp{
+		Proto: dnsstamps.StampProtoTypeDNSCrypt, ServerAddrStr: listener.LocalAddr().String(),
+		ServerPk: make([]byte, 32), ProviderName: provider,
+	}
+	transport, err := NewSDNSTransport(t.Context(), log.NewNOPFactory().NewLogger("fixture"), "private-dns", option.SDNSDNSServerOptions{Stamp: stamp.String()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer transport.(*SDNSTransport).Close()
+	deadline := time.Now().Add(4 * time.Second)
+	if err = listener.SetDeadline(deadline); err != nil {
+		t.Fatal(err)
+	}
+	peer := make(chan error, 1)
+	go func() {
+		buffer := make([]byte, mDNS.MinMsgSize)
+		n, addr, err := listener.ReadFromUDP(buffer)
+		if err != nil {
+			peer <- err
+			return
+		}
+		var request mDNS.Msg
+		if err = request.Unpack(buffer[:n]); err != nil {
+			peer <- fmt.Errorf("certificate request is not a DNS datagram: %w", err)
+			return
+		}
+		if len(request.Question) != 1 || request.Question[0].Name != provider || request.Question[0].Qtype != mDNS.TypeTXT {
+			peer <- fmt.Errorf("unexpected certificate question: %v", request.Question)
+			return
+		}
+		response, err := new(mDNS.Msg).SetRcode(&request, mDNS.RcodeRefused).Pack()
+		if err == nil {
+			_, err = listener.WriteToUDP(response, addr)
+		}
+		peer <- err
+	}()
+	ctx, cancel := context.WithDeadline(t.Context(), deadline)
+	defer cancel()
+	_, exchangeErr := transport.Exchange(ctx, new(mDNS.Msg).SetQuestion("example.invalid.", mDNS.TypeA))
+	if err = <-peer; err != nil {
+		t.Fatal(err)
+	}
+	if !errors.Is(exchangeErr, dnscrypt.ErrFailedToFetchCert) {
+		t.Fatalf("expected the resolver's certificate refusal, got %v", exchangeErr)
 	}
 }
 
