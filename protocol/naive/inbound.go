@@ -99,7 +99,7 @@ func (n *Inbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 		}
 		scope.Add(n.tlsConfig.Close)
 	}
-	scope.Add(n.listener.Close)
+	scope.Add(n.closeListener)
 	if common.Contains(n.network, N.NetworkTCP) {
 		tcpListener, err := n.listener.ListenTCP()
 		if err != nil {
@@ -142,6 +142,19 @@ func (n *Inbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 	}
 
 	return nil
+}
+
+func (n *Inbound) closeListener() error {
+	err := n.listener.Close()
+	// The scope shuts down the HTTP server first. Ignore only its already
+	// closed TCP listener, retaining the fallback for an unstarted Serve and
+	// any distinct error from the shared listener (including its UDP socket).
+	if op, ok := err.(*net.OpError); ok && n.httpServer != nil && op.Op == "close" && errors.Is(op.Err, net.ErrClosed) {
+		if tcp := n.listener.TCPListener(); tcp != nil && op.Addr == tcp.Addr() {
+			return nil
+		}
+	}
+	return err
 }
 
 func (n *Inbound) UpdateUsers(users []auth.User) {
